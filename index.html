@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartCoat QR Tracker</title>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 16px; background: #f4f6f9; color: #222; }
+    h2 { text-align: center; color: #1a4b84; margin-bottom: 12px; }
+    .card { background: #fff; padding: 16px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 16px; }
+    label { font-weight: bold; display: block; margin-top: 10px; font-size: 14px; }
+    input, select, button { width: 100%; padding: 10px; margin-top: 6px; border-radius: 8px; border: 1px solid #ccc; font-size: 15px; box-sizing: border-box; }
+    button { background: #1a4b84; color: white; border: none; font-weight: bold; cursor: pointer; margin-top: 14px; }
+    button:disabled { background: #999; }
+    .btn-secondary { background: #555; }
+    #reader { width: 100%; border-radius: 8px; overflow: hidden; margin-top: 10px; }
+    .msg { padding: 12px; border-radius: 8px; margin-top: 12px; font-weight: bold; text-align: center; display: none; }
+    .success { background: #d4edda; color: #155724; display: block; }
+    .error { background: #f8d7da; color: #721c24; display: block; }
+  </style>
+</head>
+<body>
+  <h2>SmartCoat QR Tracker</h2>
+
+  <!-- Step A: Student Profile (Saved Automatically) -->
+  <div class="card" id="profileCard">
+    <h3 style="margin-top:0;">Student Profile</h3>
+    <label>Full Name</label>
+    <input type="text" id="studentName" placeholder="e.g. Nurfarah Hanim" />
+    <label>Matric Number</label>
+    <input type="text" id="matricId" placeholder="e.g. 01DAT26F1001" />
+    <label>Email (for overdue alerts)</label>
+    <input type="email" id="studentEmail" placeholder="e.g. student@gmail.com" />
+    <button onclick="saveProfile()">Save Profile</button>
+  </div>
+
+  <!-- Step B: QR Scanner & Action -->
+  <div class="card" id="scannerCard" style="display:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <span id="profileSummary" style="font-size:13px; color:#555;"></span>
+      <button class="btn-secondary" style="width:auto; padding:6px 10px; margin:0; font-size:12px;" onclick="editProfile()">Edit</button>
+    </div>
+
+    <div id="reader"></div>
+
+    <label>Scanned Coat ID (or enter manually)</label>
+    <input type="text" id="coatId" placeholder="e.g. LC-001" />
+
+    <label>Action</label>
+    <select id="action" onchange="toggleCondition()">
+      <option value="Borrow">Borrow Lab Coat</option>
+      <option value="Return">Return Lab Coat</option>
+    </select>
+
+    <div id="conditionDiv" style="display:none;">
+      <label>Coat Condition Upon Return</label>
+      <select id="condition">
+        <option value="Good">Good Condition</option>
+        <option value="Needs Washing">Needs Washing (Flag Unavailable)</option>
+        <option value="Damaged">Damaged (Flag Unavailable)</option>
+      </select>
+    </div>
+
+    <button id="submitBtn" onclick="submitScan()">Submit Record</button>
+    <div id="statusMsg" class="msg"></div>
+  </div>
+
+  <script>
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwDnFx4VgLaPOPF9AADCSko3FFIF0nk1hh34lfUCubPziiqoXcA6V9VNT2N02o1dypk/exec";
+    let html5QrcodeScanner;
+
+    window.onload = function() {
+      const saved = JSON.parse(localStorage.getItem("smartcoat_profile"));
+      if (saved && saved.matricId) {
+        document.getElementById("studentName").value = saved.studentName;
+        document.getElementById("matricId").value = saved.matricId;
+        document.getElementById("studentEmail").value = saved.email;
+        showScanner(saved);
+      }
+    };
+
+    function saveProfile() {
+      const studentName = document.getElementById("studentName").value.trim();
+      const matricId = document.getElementById("matricId").value.trim().toUpperCase();
+      const email = document.getElementById("studentEmail").value.trim();
+      if (!studentName || !matricId || !email) {
+        alert("Please fill in all profile fields.");
+        return;
+      }
+      const profile = { studentName, matricId, email };
+      localStorage.setItem("smartcoat_profile", JSON.stringify(profile));
+      showScanner(profile);
+    }
+
+    function editProfile() {
+      document.getElementById("scannerCard").style.display = "none";
+      document.getElementById("profileCard").style.display = "block";
+    }
+
+    function showScanner(profile) {
+      document.getElementById("profileCard").style.display = "none";
+      document.getElementById("scannerCard").style.display = "block";
+      document.getElementById("profileSummary").innerText = `${profile.studentName} (${profile.matricId})`;
+      startScanner();
+    }
+
+    function startScanner() {
+      if (html5QrcodeScanner) return;
+      html5QrcodeScanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: 220 });
+      html5QrcodeScanner.render((decodedText) => {
+        document.getElementById("coatId").value = decodedText.trim().toUpperCase();
+      });
+    }
+
+    function toggleCondition() {
+      const action = document.getElementById("action").value;
+      document.getElementById("conditionDiv").style.display = (action === "Return") ? "block" : "none";
+    }
+
+    async function submitScan() {
+      const profile = JSON.parse(localStorage.getItem("smartcoat_profile"));
+      const coatId = document.getElementById("coatId").value.trim().toUpperCase();
+      const action = document.getElementById("action").value;
+      const condition = (action === "Return") ? document.getElementById("condition").value : "Good";
+      const btn = document.getElementById("submitBtn");
+      const msgDiv = document.getElementById("statusMsg");
+
+      if (!coatId) {
+        alert("Please scan or enter a Coat ID (e.g. LC-001).");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerText = "Syncing to Google Sheets...";
+      msgDiv.className = "msg";
+
+      try {
+        const res = await fetch(SCRIPT_URL, {
+          method: "POST",
+          body: JSON.stringify({
+            studentName: profile.studentName,
+            matricId: profile.matricId,
+            email: profile.email,
+            coatId: coatId,
+            action: action,
+            condition: condition
+          })
+        });
+        const result = await res.json();
+        msgDiv.innerText = result.message;
+        msgDiv.className = "msg " + (result.status === "success" ? "success" : "error");
+        if (result.status === "success") document.getElementById("coatId").value = "";
+      } catch (err) {
+        msgDiv.innerText = "Network error. Check your internet connection.";
+        msgDiv.className = "msg error";
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "Submit Record";
+      }
+    }
+  </script>
+</body>
+</html>
